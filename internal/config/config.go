@@ -236,13 +236,13 @@ func (c CostConfig) ResolvedTimeout() time.Duration {
 // Config holds the daemon configuration
 type Config struct {
 	// project holds the remote-specific defaults selected by ForRepo.
-	project                   ProjectConfig
-	daemonErrs                []error
-	legacyAPIKeyEnv           string
-	legacyAPIKeyEnvNote       string
-	legacyAPIKeyEnvRaw        any
-	hasLegacyInvalidAPIKeyEnv bool
-	deprecationWarnings       []string
+	project                  ProjectConfig
+	daemonErrs               []error
+	legacyEmbedEnvName       string
+	legacyEmbedEnvNote       string
+	legacyEmbedEnvRaw        any
+	hasInvalidLegacyEmbedEnv bool
+	deprecationWarnings      []string
 
 	Projects                   map[string]ProjectConfig        `toml:"projects"`
 	AuthKey                    string                          `toml:"auth_key" json:"-" sensitive:"true" comment:"Shared key for daemon API access: 64 lowercase hex characters from openssl rand -hex 32. Empty disables authentication. Requires daemon restart."`
@@ -1225,7 +1225,7 @@ func (c *Config) DeprecationWarnings() []string {
 // deprecated api_key_env key, returning the promoted env var name or a note when
 // the legacy value had no usable variable name.
 func (c *Config) SearchEmbeddingsLegacyAPIKeyEnv() (envName, invalidNote string) {
-	return c.legacyAPIKeyEnv, c.legacyAPIKeyEnvNote
+	return c.legacyEmbedEnvName, c.legacyEmbedEnvNote
 }
 
 func applyDaemonSections(c *Config) []error {
@@ -1508,16 +1508,16 @@ func (c *Config) migrateSearchEmbeddingsAPIKeyEnv(path string, md toml.MetaData)
 		)
 		if !hasExplicitAPIKey && c.Search.Embeddings != nil && c.Search.Embeddings.APIKey.IsZero() {
 			c.Search.Embeddings.APIKey = secretref.Ref{Env: envName}
-			c.legacyAPIKeyEnv = envName
+			c.legacyEmbedEnvName = envName
 		}
 		return nil
 	}
 	const note = `search.embeddings.api_key_env is deprecated and has no valid variable name; set api_key = { env = "NAME" }`
 	c.deprecationWarnings = append(c.deprecationWarnings, note)
 	if !hasExplicitAPIKey {
-		c.legacyAPIKeyEnvNote = note
-		c.legacyAPIKeyEnvRaw = rawVal
-		c.hasLegacyInvalidAPIKeyEnv = true
+		c.legacyEmbedEnvNote = note
+		c.legacyEmbedEnvRaw = rawVal
+		c.hasInvalidLegacyEmbedEnv = true
 	}
 	return nil
 }
@@ -2590,17 +2590,17 @@ func SaveGlobalTo(path string, cfg *Config) error {
 }
 
 func preserveLegacyEmbeddingAPIKeyEnvTOML(data []byte, cfg *Config) ([]byte, error) {
-	if !cfg.hasLegacyInvalidAPIKeyEnv || cfg.Search.Embeddings == nil || !cfg.Search.Embeddings.APIKey.IsZero() {
+	if !cfg.hasInvalidLegacyEmbedEnv || cfg.Search.Embeddings == nil || !cfg.Search.Embeddings.APIKey.IsZero() {
 		return data, nil
 	}
 	var wrapper struct {
 		Search struct {
 			Embeddings struct {
-				APIKeyEnv any `toml:"api_key_env"`
+				LegacyEnv any `toml:"api_key_env"`
 			} `toml:"embeddings"`
 		} `toml:"search"`
 	}
-	wrapper.Search.Embeddings.APIKeyEnv = cfg.legacyAPIKeyEnvRaw
+	wrapper.Search.Embeddings.LegacyEnv = cfg.legacyEmbedEnvRaw
 	wrapped, err := tomlv2.Marshal(wrapper)
 	if err != nil {
 		return nil, err
